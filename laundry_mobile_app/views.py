@@ -19,6 +19,13 @@ import re
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_exempt
 from vff_website_project.firebase_messaging import sendFMCMsg
+from dashboard_app.branch_utils import (
+    assign_public_booking_id,
+    assign_public_order_id,
+    category_list_sql,
+    ensure_schema,
+    subcategory_list_sql,
+)
 
 # Create your views here.
 reply_data = ''
@@ -205,7 +212,12 @@ def load_laundry_all_categories(request):
     if request.method == "POST":
         try:
             jdict = json.loads(request.body)
-            query = "select catid,category_name,cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description,min_hours from vff.laundry_categorytbl order by category_name "
+            try:
+                ensure_schema()
+            except Exception as schema_error:
+                print(f"schema ensure: {schema_error}")
+            branch_id = jdict.get('branch_id') or jdict.get('branchid') or ''
+            query = category_list_sql(branch_id, include_min_hours=True) + " order by c.category_name "
 
             if query != "":
                 reply_data="ErrorCode#0"
@@ -340,9 +352,14 @@ def request_pickup_laundry_customer(request):
                     data = cursor.fetchall()
                     if len(data) !=0:
                         booking_id=str(data[0][0])
+                        try:
+                            public_booking_id, _seq = assign_public_booking_id(booking_id, branch_id)
+                        except Exception as pub_err:
+                            print(f"public booking id: {pub_err}")
+                            public_booking_id = booking_id
                         print('----------Returning Booking ID-----> '+str(booking_id))
                         title ="VFF Group"
-                        body = "Customer Pickup Request For Booking ID #"+str(booking_id)+""
+                        body = "Customer Pickup Request For Booking ID #"+str(public_booking_id)+""
                         intent="DMainRoute"
                         mdata = {
                              'intent':'DMainRoute',
@@ -1171,7 +1188,8 @@ def load_sub_category_wise_details(request):
             jdict = json.loads(request.body)
             cat_id = jdict['cat_id']
 
-            query="select sub_cat_name,sub_cat_img,cost,type,section_type,subcatid from vff.laundry_sub_categorytbl where catid='"+str(cat_id)+"'"
+            branch_id = jdict.get('branch_id') or jdict.get('branchid') or ''
+            query = subcategory_list_sql(branch_id, "s.catid='"+str(cat_id)+"'")
             if query != "":
                 reply_data="ErrorCode#0"
                 mapVal = execute_query_and_get_result(query)
@@ -1569,7 +1587,12 @@ def place_order_laundry(request):
                             data = cursor.fetchall()
                         if len(data) !=0:
                             order_id=str(data[0][0])
-                            print('----------Returning Order ID-----> '+str(order_id))
+                            try:
+                                public_order_id, _oseq = assign_public_order_id(order_id, branch_id)
+                            except Exception as pub_err:
+                                print(f"public order id: {pub_err}")
+                                public_order_id = order_id
+                            print('----------Returning Order ID-----> '+str(public_order_id))
                             #Insert record in payment table with razorpay_payment_id
                             query = "insert into vff.laundry_payment_tbl(order_id,razor_pay_payment_id,status,payment_type,branch_id) values ('"+str(order_id)+"','"+str(razor_pay_id)+"','"+str(payment_status)+"','"+str(payment_type)+"','"+str(branch_id)+"')"
                             print(f'insert payment::{query}')

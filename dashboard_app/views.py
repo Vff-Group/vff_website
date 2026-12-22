@@ -20,6 +20,23 @@ from vff_website_project.firebase_messaging import sendFMCMsg
 
 
 from PIL import Image  # Pillow library for image processing
+from .branch_utils import (
+    admin_subcategory_query,
+    assign_public_booking_id,
+    assign_public_order_id,
+    category_list_sql,
+    customer_visibility_sql,
+    display_id,
+    ensure_schema,
+    lookup_order_id,
+    lookup_public_booking_id,
+    lookup_public_order_id,
+    session_branch_id,
+    subcategory_list_sql,
+    seed_prices_for_branch,
+    upsert_category_branch_prices,
+    upsert_subcategory_branch_price,
+)
 
 # Create your views here.
 serverToken="AAAApZY1ur0:APA91bHsk-e3OC5R2vqO7dD0WZp7ifULNzqrUPnQu07et7RLFMWWcwOqY9Bl-9YQWkuXUP5nM7bVMgMP-qKISf9Jcf2ix9j7oOkScq9-3BH0hfCH3nIWgkn4hbnmSLyw4pmq66rMZz8R"
@@ -152,6 +169,10 @@ def login_view(request):
 #All Branches
 def all_branches(request):
     print("All Branches")
+    try:
+        ensure_schema()
+    except Exception as schema_error:
+        print(f"Schema ensure skipped: {schema_error}")
     error_msg = "No Vendors Data Found"
     usrid = request.session.get('userid')
     request.session['branchid'] = ''
@@ -225,11 +246,12 @@ def search_orderid_or_mobile_number(request):
         type = request.POST.get("type")
         print(f'Type of serach::{type}')
         if type == "Order ID":
-            query = "select orderid from vff.laundry_ordertbl where orderid='"+str(searchid)+"'"
-            result = execute_raw_query_fetch_one(query)
-            if result:  
-                orderid = result[0]
-                # return redirect('dashboard_app:view_order_detail',orderid=orderid)
+            branch_id = session_branch_id(request)
+            orderid = lookup_order_id(searchid, branch_id)
+            if not orderid:
+                orderid_row = lookup_order_id(searchid, "")
+                orderid = orderid_row
+            if orderid:
                 return JsonResponse({'orderFound': True, 'orderid': orderid})
             else:
                 return JsonResponse({'orderFound': False})
@@ -370,10 +392,8 @@ def all_customers(request):
     if isLogin == False:
         return redirect('dashboard_app:login')
     error_msg = "No Customers Data Found"
-    branch_id = request.session.get('branchid')
-    filter = ''
-    # if branch_id :
-    #     filter = " and laundry_customertbl.branchid='"+str(branch_id)+"'"
+    branch_id = session_branch_id(request)
+    filter = " and " + customer_visibility_sql(branch_id)
     query = " select laundry_customertbl.usrid,usrname,mobile_no,usertbl.address,lat,lng,age,gender,laundry_customertbl.branchid,consmrid,laundry_customertbl.status,is_online,usertbl.epoch,profile_img from vff.laundry_customertbl,vff.usertbl where laundry_customertbl.usrid=usertbl.usrid "+filter+"  order by usertbl.usrid desc"
     
     query_result = execute_raw_query(query)
@@ -406,6 +426,7 @@ def all_customers(request):
                 'branch_name': row[12],
                 'creation_date_time':formatted_datetime,
                 'profile_img': row[13],
+                'is_shared': str(row[8]) != str(branch_id),
                
             })
     else:
@@ -535,8 +556,8 @@ def add_customer(request,usrid=None):
                     usrid = cursor.fetchone()[0]  # Retrieve the returned usrid
 
                     insert_query = (
-                        "insert into vff.laundry_customertbl (usrid,customer_name,query,gstno,company_name,igstno) values "
-                        "('"+str(usrid)+"','"+str(uname)+"','"+str(queries)+"','"+str(gstno)+"','"+str(company_name)+"','"+str(igstno)+"')"
+                        "insert into vff.laundry_customertbl (usrid,customer_name,query,gstno,company_name,igstno,branchid) values "
+                        "('"+str(usrid)+"','"+str(uname)+"','"+str(queries)+"','"+str(gstno)+"','"+str(company_name)+"','"+str(igstno)+"','"+str(branch_id)+"')"
                         
                     )
                     print(f"Create New user details::{insert_query}")
@@ -971,7 +992,7 @@ def all_bookings(request):
     error_msg="No Bookings Found"
     branch_id = request.session.get('branchid')
     
-    query="select bookingid,customerid,laundry_order_bookingtbl.address,laundry_order_bookingtbl.city,laundry_order_bookingtbl.pincode,laundry_order_bookingtbl.landmark,time_at,booking_status,profile_img,mobile_no,usrname,device_token,name,order_id_generated from vff.laundry_delivery_boytbl,vff.usertbl,vff.laundry_customertbl,vff.laundry_order_bookingtbl where laundry_delivery_boytbl.delivery_boy_id=laundry_order_bookingtbl.delivery_boy_id  and laundry_customertbl.consmrid=laundry_order_bookingtbl.customerid and laundry_customertbl.usrid=usertbl.usrid and  laundry_order_bookingtbl.delivery_boy_id!='-1' and booking_status!='NA'  and branch_id='"+str(branch_id)+"' order by bookingid desc"
+    query="select bookingid,customerid,laundry_order_bookingtbl.address,laundry_order_bookingtbl.city,laundry_order_bookingtbl.pincode,laundry_order_bookingtbl.landmark,time_at,booking_status,profile_img,mobile_no,usrname,device_token,name,order_id_generated,laundry_order_bookingtbl.public_booking_id from vff.laundry_delivery_boytbl,vff.usertbl,vff.laundry_customertbl,vff.laundry_order_bookingtbl where laundry_delivery_boytbl.delivery_boy_id=laundry_order_bookingtbl.delivery_boy_id  and laundry_customertbl.consmrid=laundry_order_bookingtbl.customerid and laundry_customertbl.usrid=usertbl.usrid and  laundry_order_bookingtbl.delivery_boy_id!='-1' and booking_status!='NA'  and branch_id='"+str(branch_id)+"' order by bookingid desc"
     query_result = execute_raw_query(query)
     data = []    
     if not query_result == 500:
@@ -994,6 +1015,8 @@ def all_bookings(request):
                 'device_token': row[11],
                 'delivery_boy_name': row[12],
                 'order_id_generated': row[13],
+                'public_booking_id': row[14] if len(row) > 14 else None,
+                'display_booking_id': display_id(row[14] if len(row) > 14 else None, row[0]),
                
                 
                
@@ -1009,7 +1032,7 @@ def all_bookings(request):
 def all_unassigned_bookings(request):
     error_msg="No UnAssigned Bookings Found"
     branch_id = request.session.get('branchid')
-    query="select bookingid,customerid,laundry_order_bookingtbl.address,laundry_order_bookingtbl.city,laundry_order_bookingtbl.pincode,laundry_order_bookingtbl.landmark,time_at,booking_status,profile_img,mobile_no,usrname,device_token from vff.usertbl,vff.laundry_customertbl,vff.laundry_order_bookingtbl where laundry_customertbl.consmrid=laundry_order_bookingtbl.customerid and laundry_customertbl.usrid=usertbl.usrid and  delivery_boy_id='-1' and booking_status='NA' and branch_id='"+str(branch_id)+"' order by bookingid desc"
+    query="select bookingid,customerid,laundry_order_bookingtbl.address,laundry_order_bookingtbl.city,laundry_order_bookingtbl.pincode,laundry_order_bookingtbl.landmark,time_at,booking_status,profile_img,mobile_no,usrname,device_token,laundry_order_bookingtbl.public_booking_id from vff.usertbl,vff.laundry_customertbl,vff.laundry_order_bookingtbl where laundry_customertbl.consmrid=laundry_order_bookingtbl.customerid and laundry_customertbl.usrid=usertbl.usrid and  delivery_boy_id='-1' and booking_status='NA' and branch_id='"+str(branch_id)+"' order by bookingid desc"
     query_result = execute_raw_query(query)
     data = []    
     if not query_result == 500:
@@ -1030,6 +1053,8 @@ def all_unassigned_bookings(request):
                 'mobile_no': row[9],
                 'customer_name': row[10],
                 'device_token': row[11],
+                'public_booking_id': row[12] if len(row) > 12 else None,
+                'display_booking_id': display_id(row[12] if len(row) > 12 else None, row[0]),
                
                 
                
@@ -1050,7 +1075,7 @@ def all_orders(request):
         return redirect('dashboard_app:login')
     error_msg = "No Orders Data Found"
     branch_id = request.session.get('branchid')
-    query = "select consmrid,usertbl.usrid,customer_name,mobile_no,houseno,address,city,pincode,landmark,profile_img,device_token,orderid,delivery_boyid,quantity,price,pickup_dt,delivery,clat,clng,order_completed,order_status,additional_instruction,laundry_ordertbl.epoch,cancel_reason,feedback,delivery_epoch,name as deliveryboy_name from vff.laundry_ordertbl,vff.laundry_customertbl,vff.usertbl,vff.laundry_delivery_boytbl where laundry_customertbl.usrid=usertbl.usrid and laundry_ordertbl.customerid=laundry_customertbl.consmrid and laundry_ordertbl.delivery_boyid=laundry_delivery_boytbl.delivery_boy_id and order_status !='NA' and branch_id='"+str(branch_id)+"'  order by orderid desc"
+    query = "select consmrid,usertbl.usrid,customer_name,mobile_no,houseno,address,city,pincode,landmark,profile_img,device_token,orderid,delivery_boyid,quantity,price,pickup_dt,delivery,clat,clng,order_completed,order_status,additional_instruction,laundry_ordertbl.epoch,cancel_reason,feedback,delivery_epoch,name as deliveryboy_name,laundry_ordertbl.public_order_id from vff.laundry_ordertbl,vff.laundry_customertbl,vff.usertbl,vff.laundry_delivery_boytbl where laundry_customertbl.usrid=usertbl.usrid and laundry_ordertbl.customerid=laundry_customertbl.consmrid and laundry_ordertbl.delivery_boyid=laundry_delivery_boytbl.delivery_boy_id and order_status !='NA' and branch_id='"+str(branch_id)+"'  order by orderid desc"
     query_result = execute_raw_query(query)
     
     
@@ -1094,6 +1119,8 @@ def all_orders(request):
                 'feedback': row[24],
                 'delivery_epoch': deliveryEpoch,
                 'delivery_boy_name': row[26],
+                'public_order_id': row[27] if len(row) > 27 else None,
+                'display_order_id': display_id(row[27] if len(row) > 27 else None, row[11]),
                 
                 
                
@@ -1153,7 +1180,8 @@ def view_order_detail(request,orderid):
             if orderStatus != "Completed":
                 deliveryEpoch = "Not Delivered Yet"
             cat_name=row[32]
-            if cat_name != 'DRY CLEAN':
+            item_type = str(row[39]).lower() if len(row) > 39 and row[39] is not None else ''
+            if item_type == 'kg':
                 sub_items.append(row[33])
             total_square_feet = float(row[48])*float(row[49])
             data.append({
@@ -1363,6 +1391,8 @@ def view_order_detail(request,orderid):
         first_order_id = data[0]['orderid'] if data else ''
         discount_amount = data[0]['discount_price'] if data else ''
         booking_id = data[0]['booking_id'] if data else ''
+        display_order_id = lookup_public_order_id(first_order_id)
+        display_booking_id = lookup_public_booking_id(booking_id)
         mobile_no = data[0]['mobile_no'] if data else ''
         customer_name = data[0]['customer_name'] if data else ''
         address = data[0]['address'] if data else ''
@@ -1399,8 +1429,8 @@ def view_order_detail(request,orderid):
     else:
         error_msg = 'Something Went Wrong'
     
-    context ={'query_result':data,'extra_data':extra_data,'error_msg':error_msg,'payment_id':payment_id,'order_id':first_order_id,'customer_name':customer_name
-              ,'address':address,'houseno':houseno,'city':city,'pincode':pincode,'landmark':landmark,'order_status':order_status,'order_completed_status':order_completed_status,'order_date':order_date,'delivery_date':delivery_date,'extra_item_sum':extra_item_sum,'delivery_price':delivery_price,'total_cost':round(total_cost,2),'extra_error':extra_error,'range_price':range_price,'alert_delivery_boy':alert_delivery_boy,'sub_items':sub_items,'booking_id':booking_id,'mobile_no':mobile_no,'branch_address':branch_address,'branch_name':branch_name,'branch_gstno':branch_gstno,'branch_igstno':branch_igstno,'branch_city':branch_city,'branch_state':branch_state,'branch_pincode':branch_pincode,'branch_contactno':branch_contactno,'payment_type':payment_type,'gst_amount':gst_amount,'discount_amount':round(discount_amount,2),'sub_total':round(sub_total,2),'additional_instruction':additional_instruction,'order_taken_on':order_taken_on,'delivery_price_taken':delivery_price_taken,'wants_delivery':wants_delivery,'state_gst':round(state_gst,2),'central_gst':round(central_gst,2),'igstamount':igstamount,'payment_done':payment_done,'payment_order_status':payment_order_status,'pickup_done_delivery_boy_name':pickup_done_delivery_boy_name,'drop_done_delivery_boy_name':drop_done_delivery_boy_name,"payment_one_type":payment_one_type,"payment_two_type":payment_two_type,"payment_one_id":payment_one_id,"payment_two_id":payment_two_id,"payment_one_amount":payment_one_amount,"payment_two_amount":payment_two_amount,'payment_type_order_tbl':payment_type_order_tbl}#
+    context ={'query_result':data,'extra_data':extra_data,'error_msg':error_msg,'payment_id':payment_id,'order_id':first_order_id,'display_order_id': display_order_id if 'display_order_id' in locals() else first_order_id,'customer_name':customer_name
+              ,'address':address,'houseno':houseno,'city':city,'pincode':pincode,'landmark':landmark,'order_status':order_status,'order_completed_status':order_completed_status,'order_date':order_date,'delivery_date':delivery_date,'extra_item_sum':extra_item_sum,'delivery_price':delivery_price,'total_cost':round(total_cost,2),'extra_error':extra_error,'range_price':range_price,'alert_delivery_boy':alert_delivery_boy,'sub_items':sub_items,'booking_id':booking_id,'display_booking_id': display_booking_id if 'display_booking_id' in locals() else booking_id,'mobile_no':mobile_no,'branch_address':branch_address,'branch_name':branch_name,'branch_gstno':branch_gstno,'branch_igstno':branch_igstno,'branch_city':branch_city,'branch_state':branch_state,'branch_pincode':branch_pincode,'branch_contactno':branch_contactno,'payment_type':payment_type,'gst_amount':gst_amount,'discount_amount':round(discount_amount,2),'sub_total':round(sub_total,2),'additional_instruction':additional_instruction,'order_taken_on':order_taken_on,'delivery_price_taken':delivery_price_taken,'wants_delivery':wants_delivery,'state_gst':round(state_gst,2),'central_gst':round(central_gst,2),'igstamount':igstamount,'payment_done':payment_done,'payment_order_status':payment_order_status,'pickup_done_delivery_boy_name':pickup_done_delivery_boy_name,'drop_done_delivery_boy_name':drop_done_delivery_boy_name,"payment_one_type":payment_one_type,"payment_two_type":payment_two_type,"payment_one_id":payment_one_id,"payment_two_id":payment_two_id,"payment_one_amount":payment_one_amount,"payment_two_amount":payment_two_amount,'payment_type_order_tbl':payment_type_order_tbl}#
     
     return render(request,'order_pages/order_details.html',context)
 
@@ -2097,7 +2127,8 @@ def print_label_tags(request,orderid):
             if orderStatus != "Completed":
                 deliveryEpoch = "Not Delivered Yet"
             cat_name=row[32]
-            if cat_name != 'DRY CLEAN':
+            item_type = str(row[39]).lower() if len(row) > 39 and row[39] is not None else ''
+            if item_type == 'kg':
                 sub_items.append(row[33])
             data.append({
                 'consmrid': row[0],
@@ -2294,8 +2325,8 @@ def print_label_tags(request,orderid):
     else:
         error_msg = 'Something Went Wrong'
     
-    context ={'query_result':data,'extra_data':extra_data,'payment_id':payment_id,'order_id':first_order_id,'customer_name':customer_name
-              ,'address':address,'houseno':houseno,'city':city,'pincode':pincode,'landmark':landmark,'order_status':order_status,'order_completed_status':order_completed_status,'order_date':order_date,'delivery_date':delivery_date,'extra_item_sum':extra_item_sum,'delivery_price':delivery_price,'total_cost':total_cost,'extra_error':extra_error,'range_price':range_price,'sub_items':sub_items,'booking_id':booking_id,'mobile_no':mobile_no,'branch_address':branch_address,'branch_name':branch_name,'branch_gstno':branch_gstno,'branch_igstno':branch_igstno,'branch_city':branch_city,'branch_state':branch_state,'branch_pincode':branch_pincode,'branch_contactno':branch_contactno,'payment_type':payment_type,'gst_amount':gst_amount,'discount_amount':discount_amount,'sub_total':sub_total,'receipt_id':receiptID,'branch_id':branchID,'receiptName':receiptName,'receiptDate':receiptDate,'wants_delivery':wants_delivery}
+    context ={'query_result':data,'extra_data':extra_data,'payment_id':payment_id,'order_id':lookup_public_order_id(first_order_id),'customer_name':customer_name
+              ,'address':address,'houseno':houseno,'city':city,'pincode':pincode,'landmark':landmark,'order_status':order_status,'order_completed_status':order_completed_status,'order_date':order_date,'delivery_date':delivery_date,'extra_item_sum':extra_item_sum,'delivery_price':delivery_price,'total_cost':total_cost,'extra_error':extra_error,'range_price':range_price,'sub_items':sub_items,'booking_id':lookup_public_booking_id(booking_id),'mobile_no':mobile_no,'branch_address':branch_address,'branch_name':branch_name,'branch_gstno':branch_gstno,'branch_igstno':branch_igstno,'branch_city':branch_city,'branch_state':branch_state,'branch_pincode':branch_pincode,'branch_contactno':branch_contactno,'payment_type':payment_type,'gst_amount':gst_amount,'discount_amount':discount_amount,'sub_total':sub_total,'receipt_id':receiptID,'branch_id':branchID,'receiptName':receiptName,'receiptDate':receiptDate,'wants_delivery':wants_delivery}
     
     return render(request,'invoice_pages/print_tag_labels.html',context)        
         
@@ -2417,7 +2448,8 @@ def generate_bill(request, orderid):
             if orderStatus != "Completed":
                 deliveryEpoch = "Not Delivered Yet"
             cat_name=row[32]
-            if cat_name != 'DRY CLEAN':
+            item_type = str(row[39]).lower() if len(row) > 39 and row[39] is not None else ''
+            if item_type == 'kg':
                 sub_items.append(row[33])
             total_square_feet = float(row[48])*float(row[49])
             data.append({
@@ -2701,8 +2733,8 @@ def generate_bill(request, orderid):
         error_msg = 'Something Went Wrong'
     total_cost -= discount_amount
     total_cost = round(total_cost)
-    context ={'query_result':data,'extra_data':extra_data,'payment_id':payment_id,'order_id':first_order_id,'customer_name':customer_name
-              ,'address':address,'houseno':houseno,'city':city,'pincode':pincode,'landmark':landmark,'order_status':order_status,'order_completed_status':order_completed_status,'order_date':order_date,'delivery_date':delivery_date,'extra_item_sum':extra_item_sum,'delivery_price':delivery_price,'total_cost':round(total_cost,2),'extra_error':extra_error,'range_price':range_price,'sub_items':sub_items,'booking_id':booking_id,'mobile_no':mobile_no,'branch_address':branch_address,'branch_name':branch_name,'branch_gstno':branch_gstno,'branch_igstno':branch_igstno,'branch_city':branch_city,'branch_state':branch_state,'branch_pincode':branch_pincode,'branch_contactno':branch_contactno,'payment_type':payment_type,'gst_amount':gst_amount,'discount_amount':round(discount_amount,2),'sub_total':round(sub_total,2),'receipt_id':receiptID,'branch_id':branchID,'receiptName':receiptName,'receiptDate':receiptDate,'wants_delivery':wants_delivery,'delivery_dt':delivery_dt,'state_gst':round(state_gst, 2),'central_gst':round(central_gst,2),'igstamount':igstamount,'delivery_price_taken':delivery_price_taken,'payment_done':payment_done,'payment_order_status':payment_order_status,'pickup_done_delivery_boy_name':pickup_done_delivery_boy_name,'drop_done_delivery_boy_name':drop_done_delivery_boy_name,"payment_one_type":payment_one_type,"payment_two_type":payment_two_type,"payment_one_id":payment_one_id,"payment_two_id":payment_two_id,"payment_one_amount":payment_one_amount,"payment_two_amount":payment_two_amount,'payment_type_order_tbl':payment_type_order_tbl}
+    context ={'query_result':data,'extra_data':extra_data,'payment_id':payment_id,'order_id':lookup_public_order_id(first_order_id),'customer_name':customer_name
+              ,'address':address,'houseno':houseno,'city':city,'pincode':pincode,'landmark':landmark,'order_status':order_status,'order_completed_status':order_completed_status,'order_date':order_date,'delivery_date':delivery_date,'extra_item_sum':extra_item_sum,'delivery_price':delivery_price,'total_cost':round(total_cost,2),'extra_error':extra_error,'range_price':range_price,'sub_items':sub_items,'booking_id':lookup_public_booking_id(booking_id),'mobile_no':mobile_no,'branch_address':branch_address,'branch_name':branch_name,'branch_gstno':branch_gstno,'branch_igstno':branch_igstno,'branch_city':branch_city,'branch_state':branch_state,'branch_pincode':branch_pincode,'branch_contactno':branch_contactno,'payment_type':payment_type,'gst_amount':gst_amount,'discount_amount':round(discount_amount,2),'sub_total':round(sub_total,2),'receipt_id':receiptID,'branch_id':branchID,'receiptName':receiptName,'receiptDate':receiptDate,'wants_delivery':wants_delivery,'delivery_dt':delivery_dt,'state_gst':round(state_gst, 2),'central_gst':round(central_gst,2),'igstamount':igstamount,'delivery_price_taken':delivery_price_taken,'payment_done':payment_done,'payment_order_status':payment_order_status,'pickup_done_delivery_boy_name':pickup_done_delivery_boy_name,'drop_done_delivery_boy_name':drop_done_delivery_boy_name,"payment_one_type":payment_one_type,"payment_two_type":payment_two_type,"payment_one_id":payment_one_id,"payment_two_id":payment_two_id,"payment_one_amount":payment_one_amount,"payment_two_amount":payment_two_amount,'payment_type_order_tbl':payment_type_order_tbl}
     
     # return HttpResponse(formatted_bill_content)
     return render(request,'invoice_pages/receipt_bill.html',context)
@@ -2937,9 +2969,19 @@ def add_new_branch(request,branch_id=None,usr_id=None):
                     usrid = cursor.fetchone()[0]  # Retrieve the returned usrid
                     
                     #Insert Branch Owner + Branch details
-                    insert_query = "insert into vff.branchtbl(branch_name,owner_name,owner_id,address,branch_type,city,state,pincode,gstno,igstno,landmark,contactno) values ('"+str(branch_name)+"','"+str(uname)+"','"+str(usrid)+"','"+str(branch_address)+"','Franchise','"+str(branch_city)+"','"+str(branch_state)+"','"+str(branch_pincode)+"','"+str(gstno)+"','"+str(igstno)+"','"+str(branch_landmark)+"','"+str(branch_contactno)+"')"
+                    insert_query = "insert into vff.branchtbl(branch_name,owner_name,owner_id,address,branch_type,city,state,pincode,gstno,igstno,landmark,contactno) values ('"+str(branch_name)+"','"+str(uname)+"','"+str(usrid)+"','"+str(branch_address)+"','Franchise','"+str(branch_city)+"','"+str(branch_state)+"','"+str(branch_pincode)+"','"+str(gstno)+"','"+str(igstno)+"','"+str(branch_landmark)+"','"+str(branch_contactno)+"') returning branchid"
                     print(f"Create New Branch details::{insert_query}")
                     cursor.execute(insert_query)
+                    new_branch_row = cursor.fetchone()
+                    if new_branch_row:
+                        new_branch_id = new_branch_row[0]
+                        from .branch_utils import _make_branch_code
+                        code = _make_branch_code(branch_name, new_branch_id, set())
+                        cursor.execute(
+                            "UPDATE vff.branchtbl SET branch_code=%s WHERE CAST(branchid AS TEXT)=%s",
+                            [code, str(new_branch_id)],
+                        )
+                        seed_prices_for_branch(new_branch_id)
                 connection.commit()
 
                 print("Branch Details Added/Updated Successfully.")
@@ -3280,6 +3322,10 @@ def generate_booking_id(request):
         
         booking_status = "Accepted"
         print(f'customer_id_given:::{customer_id}')
+        streetAddress = cityName = zipCode = landMark = 'NA'
+        branch_id = session_branch_id(request)
+        booking_id = None
+        public_booking_id = None
         fetch_customer_records = "select address,city,pincode,landmark,branchid from  vff.usertbl,vff.laundry_customertbl where laundry_customertbl.usrid=usertbl.usrid and consmrid='"+str(customer_id)+"'"
         try:
             with connection.cursor() as cursor:    
@@ -3291,7 +3337,6 @@ def generate_booking_id(request):
                     cityName = row[1]
                     zipCode = row[2]
                     landMark = row[3]
-                    branch_id = row[4]
                         
                         
         except Exception as e:
@@ -3302,18 +3347,25 @@ def generate_booking_id(request):
             
         try:
             with connection.cursor() as cursor:
-                create_new_booking = "insert into vff.laundry_order_bookingtbl(customerid,address,city,pincode,landmark,branch_id,booking_status,booking_taken_on) values ('"+str(customer_id)+"','"+str(streetAddress)+"','"+str(cityName)+"','"+str(zipCode)+"','"+str(landMark)+"','"+str(branch_id)+"','"+str(booking_status)+"','OnCounterBooking') returning bookingid" 
+                session_branch = session_branch_id(request) or branch_id
+                create_new_booking = "insert into vff.laundry_order_bookingtbl(customerid,address,city,pincode,landmark,branch_id,booking_status,booking_taken_on) values ('"+str(customer_id)+"','"+str(streetAddress)+"','"+str(cityName)+"','"+str(zipCode)+"','"+str(landMark)+"','"+str(session_branch)+"','"+str(booking_status)+"','OnCounterBooking') returning bookingid" 
                 cursor.execute(create_new_booking)
                 booking_id = cursor.fetchone()[0]
                 print(f'Retuning BOOKING ID-------->{booking_id}')
                 connection.commit()
+                try:
+                    public_booking_id, _seq = assign_public_booking_id(booking_id, session_branch)
+                except Exception as pub_err:
+                    print(f"public booking id: {pub_err}")
+                    public_booking_id = booking_id
                 
         except Exception as e:
             print(f"Error loading data: {e}")
+            public_booking_id = booking_id if 'booking_id' in locals() else None
             #order_accept_tbl = "insert into vff.laundry_delivery_accept_tbl(delivery_boy_id,status,booking_id,branch_id) values ('"+str(delivery_boy_id)+"','"+str(status)+"','"+str(booking_id)+"','"+str(branch_id)+"')"
             ##Order Assignment
             #query5="insert into vff.laundry_order_assignmenttbl(booking_id,delivery_boy_id,type_of_order) values ('"+str(booking_id)+"','"+str(delivery_boy_id)+"','Pickup')"//"Accepted"
-        return JsonResponse({'booking_id':booking_id})
+        return JsonResponse({'booking_id':booking_id, 'public_booking_id': public_booking_id, 'display_booking_id': display_id(public_booking_id, booking_id)})
             
 
     
@@ -3378,6 +3430,11 @@ def place_new_order(request):
                 order_id = cursor.fetchone()[0]
                 print(f'Retuning BOOKING ID-------->{order_id}')
                 connection.commit()
+                try:
+                    public_order_id, _oseq = assign_public_order_id(order_id, branch_id)
+                    print(f'Public ORDER ID-------->{public_order_id}')
+                except Exception as pub_err:
+                    print(f"public order id: {pub_err}")
                 
                 #Insert record in payment table with razorpay_payment_id
                 if payment_type == 'Multiple' and payment_status == "Success":
@@ -3841,7 +3898,7 @@ def counter_orders_screen(request):
    #Sub Categorywise Details
    #select sub_cat_name,sub_cat_img,cost,type,section_type,subcatid from vff.laundry_sub_categorytbl where catid='"+str(cat_id)+"'
    
-    query = "select catid,category_name,cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description,min_hours from vff.laundry_categorytbl order by category_name "
+    query = category_list_sql(branch_id, include_min_hours=True) + " order by c.category_name "
     
     query_result = execute_raw_query(query)
     
@@ -3862,7 +3919,8 @@ def counter_orders_screen(request):
                 'offer_prize': row[7],
                 'offer_prize_type': row[8],
                 'description': row[9],
-                'min_hours': row[9],
+                'min_hours': row[10],
+                'billing_type': row[11] if len(row) > 11 else 'Kg',
                
             })
     else:
@@ -3895,7 +3953,7 @@ def counter_orders_screen_with_booking_id(request,bookingid):
         customer_id = result_query[1]
         customer_name = result_query[2]
         
-    query = "select catid,category_name,cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description,min_hours from vff.laundry_categorytbl order by category_name "
+    query = category_list_sql(branch_id, include_min_hours=True) + " order by c.category_name "
     
     query_result = execute_raw_query(query)
     
@@ -3916,7 +3974,8 @@ def counter_orders_screen_with_booking_id(request,bookingid):
                 'offer_prize': row[7],
                 'offer_prize_type': row[8],
                 'description': row[9],
-                'min_hours': row[9],
+                'min_hours': row[10],
+                'billing_type': row[11] if len(row) > 11 else 'Kg',
                
             })
     else:
@@ -3933,21 +3992,22 @@ def load_other_category_wise_details(request,cat_id):
     try:
         other_category_data = [] 
         with connection.cursor() as cursor:
-                query = "select category_name,regular_price,regular_price_type,express_price_type,express_price,offer_price,offer_price_type,cat_img from vff.laundry_categorytbl where catid='"+str(cat_id)+"'"
+                query = category_list_sql(session_branch_id(request), include_min_hours=True) + " where c.catid='"+str(cat_id)+"'"
                 cursor.execute(query)
                 row = cursor.fetchone()
                 print(f'response_query::{row}')
                 if row:
                     other_category_data = {
-                        'category_name': row[0],
-                'regular_price': row[1],
-                'regular_price_type': row[2],
-                'express_price_type': row[3],
-                'express_price': row[4],
-                'offer_price': row[5],
-                'offer_price_type': row[6],
-                'cat_img':row[7],
+                        'category_name': row[1],
+                'regular_price': row[3],
+                'regular_price_type': row[4],
+                'express_price_type': row[6],
+                'express_price': row[5],
+                'offer_price': row[7],
+                'offer_price_type': row[8],
+                'cat_img':row[2],
                 'catid':cat_id,
+                'billing_type': row[11] if len(row) > 11 else 'Kg',
                     }
     except Exception as e:
             print(f"Error loading data: {e}")
@@ -3957,16 +4017,18 @@ def load_other_category_wise_details(request,cat_id):
     return JsonResponse(context)
     
 def load_sub_categories(request,cat_id):
-    query = "select sub_cat_name,sub_cat_img,cost,type,section_type,subcatid from vff.laundry_sub_categorytbl where catid='"+str(cat_id)+"' order by sub_cat_name"
+    query = subcategory_list_sql(session_branch_id(request), "s.catid='"+str(cat_id)+"'") + " order by s.sub_cat_name"
     
     query_result = execute_raw_query(query)
     
     query2 = "select sectionid,section_name from vff.laundry_sub_category_sectiontbl order by section_name"
     query2_result = execute_raw_query(query2)
     
-    section_data = []
+    section_data = [{'sectionid': 0, 'section_name': 'All'}]
     if not query2_result == 500:
         for row in query2_result:
+            if str(row[1]).strip().lower() == 'all':
+                continue
             section_data.append({
                 'sectionid':row[0],
                 'section_name':row[1]
@@ -3992,7 +4054,10 @@ def load_sub_categories(request,cat_id):
     return JsonResponse(context)
     
 def load_section_type_sub_categories(request,section_type,cat_id):
-    query = "select sub_cat_name,sub_cat_img,cost,type,subcatid from vff.laundry_sub_categorytbl where section_type='"+str(section_type)+"' and catid='"+str(cat_id)+"' order by sub_cat_name"
+    if str(section_type).strip().lower() == 'all':
+        query = subcategory_list_sql(session_branch_id(request), "s.catid='"+str(cat_id)+"'") + " order by s.sub_cat_name"
+    else:
+        query = subcategory_list_sql(session_branch_id(request), "s.section_type='"+str(section_type)+"' and s.catid='"+str(cat_id)+"'") + " order by s.sub_cat_name"
     
     query_result = execute_raw_query(query)
     
@@ -4007,7 +4072,8 @@ def load_section_type_sub_categories(request,section_type,cat_id):
                 'sub_cat_img': row[1],
                 'cost': row[2],
                 'type': row[3],
-                'subcatid': row[4],
+                'section_type': row[4],
+                'subcatid': row[5],
                 
             })
     else:
@@ -4018,7 +4084,7 @@ def load_section_type_sub_categories(request,section_type,cat_id):
     return JsonResponse(context)
 
 def load_section_type_sub_categories_other(request,section_type):
-    query = "select sub_cat_name,sub_cat_img,cost,type,subcatid from vff.laundry_sub_categorytbl where section_type='"+str(section_type)+"'  order by sub_cat_name"
+    query = subcategory_list_sql(session_branch_id(request), "s.section_type='"+str(section_type)+"'") + " order by s.sub_cat_name"
     
     query_result = execute_raw_query(query)
     
@@ -4033,7 +4099,8 @@ def load_section_type_sub_categories_other(request,section_type):
                 'sub_cat_img': row[1],
                 'cost': row[2],
                 'type': row[3],
-                'subcatid': row[4],
+                'section_type': row[4],
+                'subcatid': row[5],
                 
             })
     else:
@@ -4097,7 +4164,7 @@ def search_customer_to_assign_order(request,mobno):
     
     # mobno = request.GET.get('mobno', '')
     print(f'Mobile No::{mobno}')
-    query = "select consmrid,customer_name,company_name,gstno,igstno,mobile_no from vff.usertbl,vff.laundry_customertbl where laundry_customertbl.usrid=usertbl.usrid and mobile_no ILIKE '"+str(mobno)+"%'"
+    query = "select consmrid,customer_name,company_name,gstno,igstno,mobile_no from vff.usertbl,vff.laundry_customertbl where laundry_customertbl.usrid=usertbl.usrid and mobile_no ILIKE '"+str(mobno)+"%' and "+customer_visibility_sql(session_branch_id(request))
     query_result = execute_raw_query(query)
                
     
@@ -4447,7 +4514,7 @@ def all_categories(request):
     # filter = ''
     # if branch_id :
     #     filter = " and laundry_delivery_boytbl.branchid='"+str(branch_id)+"'"
-    query = "select catid,category_name,cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description from vff.laundry_categorytbl order by catid desc"
+    query = category_list_sql(branch_id, include_min_hours=False) + " order by c.catid desc"
     
     query_result = execute_raw_query(query)
     
@@ -4468,6 +4535,7 @@ def all_categories(request):
                 'offer_prize': row[7],
                 'offer_prize_type': row[8],
                 'description': row[9],
+                'billing_type': row[10] if len(row) > 10 else 'Kg',
                
             })
     else:
@@ -4489,21 +4557,24 @@ def add_category(request, catid=None):
     if catid:
         # Fetch existing category data if catid is provided
         try:
+            branch_id = session_branch_id(request)
             with connection.cursor() as cursor:
-                cursor.execute("SELECT category_name, cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description FROM vff.laundry_categorytbl WHERE catid='"+str(catid)+"'")
+                cat_query = category_list_sql(branch_id, include_min_hours=False) + " WHERE c.catid='"+str(catid)+"'"
+                cursor.execute(cat_query)
                 row = cursor.fetchone()
                 if row:
                     data = {
                         'catid': catid,
-                        'categoryname': row[0],
-                        'categoryimg': row[1],
-                        'regular_prize': row[2],
-                        'regular_prize_type': row[3],
-                        'express_prize': row[4],
-                        'express_prize_type': row[5],
-                        'offer_prize': row[6],
-                        'offer_prize_type': row[7],
-                        'description': row[8],
+                        'categoryname': row[1],
+                        'categoryimg': row[2],
+                        'regular_prize': row[3],
+                        'regular_prize_type': row[4],
+                        'express_prize': row[5],
+                        'express_prize_type': row[6],
+                        'offer_prize': row[7],
+                        'offer_prize_type': row[8],
+                        'description': row[9],
+                        'billing_type': row[10] if len(row) > 10 else 'Kg',
                     }
         except Exception as e:
             print(f"Error loading data: {e}")
@@ -4517,6 +4588,17 @@ def add_category(request, catid=None):
         offer_prize = request.POST.get('offer_prize')
         offer_prize_type = request.POST.get('offer_prize_type')
         description = request.POST.get('description')
+        billing_type = request.POST.get('billing_type') or 'Kg'
+        if billing_type not in ('Kg', 'Piece', 'Both'):
+            billing_type = 'Kg'
+        if billing_type == 'Piece':
+            regular_prize_type = 'Piece'
+            express_prize_type = 'Piece'
+            if offer_prize_type and offer_prize_type != 'NA':
+                offer_prize_type = 'Piece'
+        elif billing_type == 'Kg':
+            regular_prize_type = regular_prize_type or 'Kg'
+            express_prize_type = express_prize_type or 'Kg'
         # priority = request.POST.get('priority')
         uploaded_image = request.FILES.get('profile-image1')
 
@@ -4535,20 +4617,34 @@ def add_category(request, catid=None):
 
         try:
             with connection.cursor() as cursor:
+                saved_catid = catid
                 if catid:
-                    # Update an existing category
+                    # Update an existing category (shared name/image/mode). Prices stay branch-wise.
                     update_query = (
-                        "UPDATE vff.laundry_categorytbl SET category_name='"+str(categoryname)+"', cat_img='"+str(image_url)+"',regular_price='"+str(regular_prize)+"',regular_price_type='"+str(regular_prize_type)+"',express_price='"+str(express_prize)+"',express_price_type='"+str(express_prize_type)+"',offer_price='"+str(offer_prize)+"',offer_price_type='"+str(offer_prize_type)+"',description='"+str(description)+"' WHERE catid='"+str(catid)+"'"
+                        "UPDATE vff.laundry_categorytbl SET category_name='"+str(categoryname)+"', cat_img='"+str(image_url)+"',regular_price='"+str(regular_prize)+"',regular_price_type='"+str(regular_prize_type)+"',express_price='"+str(express_prize)+"',express_price_type='"+str(express_prize_type)+"',offer_price='"+str(offer_prize)+"',offer_price_type='"+str(offer_prize_type)+"',description='"+str(description)+"',billing_type='"+str(billing_type)+"' WHERE catid='"+str(catid)+"'"
                     )
                     cursor.execute(update_query)
                 else:
                     # Insert a new category
-                    insert_query = "INSERT INTO vff.laundry_categorytbl (category_name, cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description) VALUES ('"+str(categoryname)+"', '"+str(image_url)+"','"+str(regular_prize)+"','"+str(regular_prize_type)+"','"+str(express_prize)+"','"+str(express_prize_type)+"','"+str(offer_prize)+"','"+str(offer_prize_type)+"','"+str(description)+"')"
+                    insert_query = "INSERT INTO vff.laundry_categorytbl (category_name, cat_img,regular_price,regular_price_type,express_price,express_price_type,offer_price,offer_price_type,description,billing_type) VALUES ('"+str(categoryname)+"', '"+str(image_url)+"','"+str(regular_prize)+"','"+str(regular_prize_type)+"','"+str(express_prize)+"','"+str(express_prize_type)+"','"+str(offer_prize)+"','"+str(offer_prize_type)+"','"+str(description)+"','"+str(billing_type)+"') RETURNING catid"
                     cursor.execute(insert_query)
+                    saved_row = cursor.fetchone()
+                    if saved_row:
+                        saved_catid = saved_row[0]
 
                 connection.commit()
+                upsert_category_branch_prices(session_branch_id(request), saved_catid, {
+                    'regular_price': regular_prize,
+                    'regular_price_type': regular_prize_type,
+                    'express_price': express_prize,
+                    'express_price_type': express_prize_type,
+                    'offer_price': offer_prize,
+                    'offer_price_type': offer_prize_type,
+                })
 
                 print("Category Added/Updated Successfully.")
+                if not catid and billing_type in ('Piece', 'Both') and saved_catid:
+                    return redirect(reverse('dashboard_app:all_sub_categories', kwargs={'catid': saved_catid, 'catname': categoryname}))
                 return redirect('dashboard_app:all_categories')
         except Exception as e:
             print(f"Error loading data: {e}")
@@ -4568,7 +4664,7 @@ def all_sub_categories(request,catid,catname):
         print(f"section_type::{section_type}")
         
         if section_type == "All":
-            query = "select subcatid,sub_cat_name,sub_cat_img,cost,type,category_name,section_type from vff.laundry_categorytbl,vff.laundry_sub_categorytbl where laundry_categorytbl.catid=laundry_sub_categorytbl.catid and laundry_sub_categorytbl.catid='"+str(catid)+"' order by time_epoch desc"
+            query = admin_subcategory_query(session_branch_id(request), catid)
             query_result = execute_raw_query(query)
          
             data = []    
@@ -4595,7 +4691,7 @@ def all_sub_categories(request,catid,catname):
                 return render(request, 'category_pages/all_subcategories.html', context)
             
             
-        query = "select subcatid,sub_cat_name,sub_cat_img,cost,type,category_name,section_type from vff.laundry_categorytbl,vff.laundry_sub_categorytbl where laundry_categorytbl.catid=laundry_sub_categorytbl.catid and laundry_sub_categorytbl.catid='"+str(catid)+"' and section_type='"+str(section_type)+"' order by time_epoch desc"
+        query = admin_subcategory_query(session_branch_id(request), catid, section_type)
         query_result = execute_raw_query(query)
          
         data = []    
@@ -4625,7 +4721,7 @@ def all_sub_categories(request,catid,catname):
     # filter = ''
     # if branch_id :
     #     filter = " and laundry_delivery_boytbl.branchid='"+str(branch_id)+"'"
-    query = "select subcatid,sub_cat_name,sub_cat_img,cost,type,category_name,section_type from vff.laundry_categorytbl,vff.laundry_sub_categorytbl where laundry_categorytbl.catid=laundry_sub_categorytbl.catid and laundry_sub_categorytbl.catid='"+str(catid)+"' order by time_epoch desc"
+    query = admin_subcategory_query(session_branch_id(request), catid)
     query_result = execute_raw_query(query)
          
     data = []    
@@ -4697,14 +4793,19 @@ def add_sub_category(request, catid,catname):
             image_url = 'https://t3.ftcdn.net/jpg/00/64/67/80/360_F_64678017_zUpiZFjj04cnLri7oADnyMH0XBYyQghG.jpg'  # Set it to a default value or handle accordingly
 
         try:
+            new_subcatid = None
             with connection.cursor() as cursor:
                 if catid:
                     
                     # Insert a new sub category
-                    insert_query = "insert into vff.laundry_sub_categorytbl (catid,sub_cat_name,sub_cat_img,cost,type,section_type) values ('"+str(catid)+"','"+str(subcategoryname)+"','"+str(image_url)+"','"+str(cost)+"','"+str(ctype)+"','"+str(section_type)+"')"
+                    insert_query = "insert into vff.laundry_sub_categorytbl (catid,sub_cat_name,sub_cat_img,cost,type,section_type) values ('"+str(catid)+"','"+str(subcategoryname)+"','"+str(image_url)+"','"+str(cost)+"','"+str(ctype)+"','"+str(section_type)+"') returning subcatid"
                     cursor.execute(insert_query)
+                    new_sub = cursor.fetchone()
+                    new_subcatid = new_sub[0] if new_sub else None
 
                 connection.commit()
+                if new_subcatid:
+                    upsert_subcategory_branch_price(session_branch_id(request), new_subcatid, cost, ctype)
 
                 print("Sub Category Added/Updated Successfully.")
                 return redirect(reverse('dashboard_app:all_sub_categories', kwargs={'catid': catid,'catname':catname}))
@@ -4726,19 +4827,19 @@ def update_sub_category(request, catid,subcatid,catname):
         # Fetch existing category data if catid is provided
         try:
             with connection.cursor() as cursor:
-                query = "select subcatid,sub_cat_name,sub_cat_img,cost,type,section_type from vff.laundry_sub_categorytbl where subcatid='"+str(subcatid)+"' "
+                query = subcategory_list_sql(session_branch_id(request), "s.subcatid='"+str(subcatid)+"'")
                 cursor.execute(query)
                 print(query)
                 row = cursor.fetchone()
                 if row:
                     data = {
                         
-                        'subcatid':row[0],
-                        'sub_cat_name':row[1],
-                        'sub_cat_img': row[2],
-                        'cost': row[3],
-                        'type': row[4],
-                        'section_type': row[5],
+                        'subcatid':row[5],
+                        'sub_cat_name':row[0],
+                        'sub_cat_img': row[1],
+                        'cost': row[2],
+                        'type': row[3],
+                        'section_type': row[4],
                     }
         except Exception as e:
             print(f"Error loading data: {e}")
@@ -4771,6 +4872,7 @@ def update_sub_category(request, catid,subcatid,catname):
                 
 
                 connection.commit()
+                upsert_subcategory_branch_price(session_branch_id(request), subcatid, cost, type)
 
                 print("Sub Category Added/Updated Successfully.")
                 return redirect(reverse('dashboard_app:all_sub_categories', kwargs={'catid': catid,'catname':catname}))
@@ -4866,6 +4968,10 @@ def _upload_image(request):
 def is_loggedin(request):
     # Check if the session variable 'is_logged_in' exists and is set to True
     print("checking if user has logged in or not")
+    try:
+        ensure_schema()
+    except Exception as schema_error:
+        print(f"Schema ensure skipped: {schema_error}")
     return request.session.get('is_logged_in', False)
 
 def branch_selected(request):

@@ -10,13 +10,14 @@
         <div class="card mb-4">
           <div class="card-header pb-0 d-flex justify-content-between">
             <h6>All Category</h6>
-            {% comment %} <div class="row justify-content-center align-items-center p-1">
+            <p class="text-xs text-secondary mb-0">Prices are for this branch. Create a category as Kg, Piece, or both — the counter shows it the same way.</p>
+            <div class="row justify-content-center align-items-center p-1">
                 <a href="{% url 'dashboard_app:add_category' %}">
                 <span class="badge badge-sm bg-gradient-info ">
                     <i class="fa-solid fa-user-plus"></i>
                      Create New Category</span>
                     </a>
-            </div> {% endcomment %}
+            </div>
           </div>
           <!-- Action Buttons  -->
           
@@ -31,6 +32,7 @@
                     <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">Regular Price</th>
                     <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">Express Price</th>
                     <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">Offer Price</th>
+                    <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">Billing Type</th>
                     <th class="text-secondary opacity-7"></th>
                   </tr>
                 </thead>
@@ -65,6 +67,9 @@
                    </td>
                    <td>
                     <h6 class="mb-0 text-sm">{{row.offer_prize}}/{{row.offer_prize_type}}</h6>
+                   </td>
+                   <td>
+                    <h6 class="mb-0 text-sm">{% if row.billing_type == 'Both' %}Kg + Piece{% elif row.billing_type == 'Piece' %}Piece{% else %}Kg{% endif %}</h6>
                    </td>
                    
                     

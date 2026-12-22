@@ -396,7 +396,7 @@
                       
                     </div>
                     <div class="col-6 d-flex flex-column justify-content-end align-items-end">
-                      <h6 class="mb-2"><span class="badge badge-sm bg-dark">Order ID:#{{order_id}}</span></h6>
+                      <h6 class="mb-2"><span class="badge badge-sm bg-dark">Order ID:#{{display_order_id|default:order_id}}</span></h6>
                       <div class="col">
                         <small>Order Date :{{order_date}}</small>
                       </div>

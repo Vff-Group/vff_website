@@ -54,8 +54,9 @@
                                 data-catids="{{ category.catid }}"
                                 data-cat_img="{{ category.cat_img }}"
                                 data-cat_name="{{ category.categoryname }}"
+                                data-billing_type="{{ category.billing_type|default:'Kg' }}"
                               >
-                                {{ category.categoryname }}
+                                {{ category.categoryname }}{% if category.billing_type == 'Piece' %} (Piece){% elif category.billing_type == 'Both' %} (Kg + Piece){% else %} (Kg){% endif %}
                               </option>
                               {% endfor %}
 
@@ -65,6 +66,21 @@
                         
                       </div>
                     <!-- end category  -->
+
+                    <div class="col-lg-4" id="billing_mode_col" style="display: none;">
+                        <div class="form-group">
+                            <label class="form-control-label" for="input-billing-mode">Order By</label>
+                            <select
+                              class="form-control form-control-alternative"
+                              id="input-billing-mode"
+                              name="billing_mode"
+                              onchange="onBillingModeChange()"
+                            >
+                              <option value="Kg">By Kg</option>
+                              <option value="Piece">By Piece</option>
+                            </select>
+                          </div>
+                      </div>
                       
                     <!-- Other Service Prices   -->
                     <div class="col-lg-4" id="price_col">
@@ -118,17 +134,19 @@
                               required
                               onchange="loadSubCategoriesBySection(this)"
                             >
-                              <option disabled selected>
-                                Choose Section
+                              <option value="All" selected>
+                                All
                               </option>
                               
                               {% for section in section_data %}
+                              {% if section.section_name != 'All' %}
                               <option
                                   value="{{ section.section_name }}"
                                   data-section_id="{{ section.sectionid }}"
                               >
                                   {{ section.section_name }}
                               </option>
+                              {% endif %}
                               {% endfor %}
 
                               <!-- <option value="Other" {% if data.gender == 'Other' %}selected{% endif %}>Other</option> -->
@@ -2085,6 +2103,7 @@ $("#generate-booking-id").on("click",function(){
             
             // Handle success response
             const bookingIDData = response.booking_id;
+            const displayBookingId = response.display_booking_id || response.public_booking_id || bookingIDData;
 // Now you can access the cartItemsData as a JavaScript object
                    // console.log(bookingIDData);
                 //TODO:Need to save the booking ID 
@@ -2093,7 +2112,7 @@ $("#generate-booking-id").on("click",function(){
                     booking_id_input.value = bookingIDData; // Set the value in the hidden input
                     generated_booking_id = bookingIDData;
                     orderTakenOn = "OnCounter";
-            $("#generate-booking-id").text("Booking ID: " + bookingIDData); // Update the button text
+            $("#generate-booking-id").text("Booking ID: " + displayBookingId); // Update the button text
             // Disable the anchor link
             generate_booking_id_btn.classList.add("disabled"); // Add a class for styling
             generate_booking_id_btn.removeAttribute("href"); // Remove the href attribute to make it unclickable
@@ -2163,24 +2182,22 @@ $("#add_to_cart").on("click",function(){
     }
 
     // Perform validation
-    if (!selectedServiceType && (selectedCategory !== "DRY CLEAN"  && selectedCategory !== "STEAM IRON" && selectedCategory !== "SAREE STEAM IRON" &&  selectedCategory !== "PieceWise Category")) {
+    if (!selectedServiceType && !isPieceMode()) {
         // Show a toast message for validation failure
         showToast("Validation Error", "Please Price Type");
         return; // Stop further execution
     }
 
     // Perform validation
-    if (!selectedSubSection && (selectedCategory === "DRY CLEAN" || selectedCategory === "STEAM IRON" || selectedCategory === "SAREE STEAM IRON" || selectedCategory === "PieceWise Category")) {
-        // Show a toast message for validation failure
-        
-        showToast("Validation Error", "Sub Section.");
-        return; // Stop further execution
+    if (!selectedSubSection && isPieceMode()) {
+        selectedSubSection = "All";
+        $("#input-section").val("All");
     }
 
     const dictMap = {};
     
     //TO Check if Quantity is added or not
-    if (selectedCategory !== "DRY CLEAN"   && selectedCategory !== "STEAM IRON" && selectedCategory !== "SAREE STEAM IRON"  && selectedCategory !== "PieceWise Category"){
+    if (!isPieceMode()){
     
     if (kgs_quantity === "") {
         inputElement.classList.remove("is-valid");
@@ -2219,7 +2236,7 @@ $("#add_to_cart").on("click",function(){
         return;
     }
     
-    if(selectedCategory !== "DRY CLEAN"  && selectedCategory !== "STEAM IRON" && selectedCategory !== "SAREE STEAM IRON"  && selectedCategory !== "PieceWise Category"){
+    if(!isPieceMode()){
     const subCategoryNameList = selectedItems.map(item => `${item.sub_cat_name} (${item.item_quantity})`);
     const subCategoryIDList = selectedItems.map(item => `${item.sub_cat_id}`);
     const subCategoryImageList = selectedItems.map(item => `${item.sub_cat_img}`);
@@ -2539,7 +2556,7 @@ var cat_name = $(this).closest("tr").find("#cat_name").text();
         } else {
             // Create a new object and push it to the list
             section_type_selected = 'All'
-            if(selectedCategoryName == "DRY CLEAN" || selectedCategoryName == "STEAM IRON" || selectedCategoryName == "SAREE STEAM IRON" || selectedCategoryName == "PieceWise Category"){
+            if(isPieceMode()){
                 var section_type = $(this).closest("tr").find("#section_type").text();
                 section_type_selected = section_type;
             }
@@ -2638,6 +2655,53 @@ function showToast(message, bodyContent) {
 
   var dataCat = {}
 
+        function getCategoryBillingType() {
+            var raw = $("#input-category option:selected").attr("data-billing_type");
+            return (raw || "Kg").toString();
+        }
+        function getActiveBillingMode() {
+            var catType = getCategoryBillingType();
+            if (catType === "Both") {
+                return $("#input-billing-mode").val() || "Kg";
+            }
+            return catType;
+        }
+        function isPieceMode() {
+            return getActiveBillingMode() === "Piece";
+        }
+        function onBillingModeChange() {
+            var categorySelect = document.getElementById("input-category");
+            if (categorySelect) {
+                loadSubCategories(categorySelect);
+            }
+        }
+
+        function renderPieceItems(subCategories, cat_id, cat_img, cat_name, section_type) {
+            var subCategoryTable = $('#subCategoryTable tbody');
+            var showSearchLayout = $('#show-search');
+            subCategoryTable.empty();
+            $.each(subCategories || [], function(index, subCategory) {
+                var itemSection = subCategory.section_type || section_type || 'All';
+                var newRow = $("<tr>");
+                newRow.append("<td> <div id='sub_catid' style='display:none;'>"+subCategory.subcatid+"</div>"+
+                    "<div id='sub_cat_img' style='display:none;'>"+subCategory.sub_cat_img+"</div>"+
+                    "<div id='cost' style='display:none;'>"+subCategory.cost+"</div>"+
+                    "<div id='type' style='display:none;'>"+subCategory.type+"</div>"+
+                    "<div id='cat_id' style='display:none;'>"+cat_id+"</div>"+
+                    "<div id='cat_img' style='display:none;'>"+cat_img+"</div>"+
+                    "<div id='cat_name' style='display:none;'>"+cat_name+"</div>"+
+                    "<div id='section_type' style='display:none;'>"+itemSection+"</div>"+
+                    "<div class='d-flex px-2 py-1'> <div class='d-flex px-2 py-1'><img src="+subCategory.sub_cat_img+" class='avatar avatar-sm me-3' alt='user1'> </div> <div class='d-flex flex-column justify-content-center'> <h6 class='mb-0 text-sm' id='sub_cat_name'>"+subCategory.sub_cat_name+"</h6> <p class='text-xs text-secondary mb-0'>"+subCategory.cost +'/ '+subCategory.type+"</p> <p class='text-xs text-secondary mb-0'><input type='number' class='form-control w-50 mt-2' value='"+subCategory.cost+"' min='0'></p></div></div> </div> </td>");
+                newRow.append("<td style=\"vertical-align: middle; \">  <div class=\"btn-group btn-group-sm mt-2\" style=\"width: 5px; display: flex; align-items: center;\" role=\"group\" aria-label=\"Basic mixed styles example\"> <button type=\"button\" class=\"btn btn-danger btn-sm decrement\" style=\"width: 10px;\" >-</button><button type=\"button\" class=\"btn btn-sm quantity\" style=\"width: 10px;\" >0</button><button type=\"button\" class=\"btn btn-success btn-sm increment\" style=\"width: 10px;\" >+</button> </td>");
+                subCategoryTable.append(newRow);
+            });
+            if (subCategoryTable.find('tr').length > 0) {
+                showSearchLayout.show();
+            } else {
+                showSearchLayout.hide();
+            }
+        }
+
         function loadSubCategories(categorySelect) {
             var selectedCategory = $(categorySelect).val();
             var cat_id = $(categorySelect).find(":selected").data("catids");
@@ -2674,7 +2738,13 @@ function showToast(message, bodyContent) {
             //var emptyTh = $("<th class='text-secondary opacity-7'></th>");
             window.selectedCatId = cat_id;
             console.log('selectedCategory::'+selectedCategory)
-            if (selectedCategory == "DRY CLEAN" || selectedCategory == "STEAM IRON" || selectedCategory == "SAREE STEAM IRON" || selectedCategory == "PieceWise Category"){
+            var catBillingType = getCategoryBillingType();
+            if (catBillingType === "Both") {
+                $("#billing_mode_col").show();
+            } else {
+                $("#billing_mode_col").hide();
+            }
+            if (isPieceMode()){
                 //Load Sections Here 
                 //$("#subCategoryTable").find("thead tr").remove(costTh);
                 //$("#subCategoryTable").find("thead tr").append(costTh);
@@ -2695,15 +2765,20 @@ function showToast(message, bodyContent) {
                 //subCategorySelect.append('<option disabled selected>Choose Sub Category</option>');
                 $.get(`/admin_dashboard/load_sub_categories/${cat_id}`, function(data) {
                    sectionSelect.empty();
-                    sectionSelect.append('<option disabled selected>Choose Section</option>');
-            console.log('sectionSelect::'+sectionSelect)
-                    $.each(data.section_data, function(index, subSection) {
-                        sectionSelect.append($('<option>', {
-                            value: subSection.section_name,
-                            text: subSection.section_name
-                        }));
+                    sectionSelect.append($('<option>', {
+                        value: 'All',
+                        text: 'All',
+                        selected: true
+                    }));
+                    $.each(data.section_data || [], function(index, subSection) {
+                        if (subSection.section_name && String(subSection.section_name).toLowerCase() !== 'all') {
+                            sectionSelect.append($('<option>', {
+                                value: subSection.section_name,
+                                text: subSection.section_name
+                            }));
+                        }
                     });
-                    
+                    renderPieceItems(data.sub_categories, cat_id, cat_img, cat_name, 'All');
                 });
           
             }else{
@@ -2807,74 +2882,18 @@ if (subCategoryTable.find('tr').length > 0) {
         function loadSubCategoriesBySection(sectionTypeSelect) {
             var section_type = $(sectionTypeSelect).val();
             var cat_id =  window.selectedCatId;
-            var categorySelect = $("#input-category").val();
-            //var cat_id = $(categorySelect).find(":selected").data("catids");
-            var section_id = $(sectionTypeSelect).find(":selected").data("section_id");
-            var cat_img = $(categorySelect).find(":selected").data("cat_img");
-            var cat_name = $(categorySelect).find(":selected").data("cat_name");
-            var showSearchLayout = $('#show-search');
-            showSearchLayout.hide();
+            var $cat = $("#input-category option:selected");
+            var cat_img = $cat.attr("data-cat_img") || $cat.data("cat_img");
+            var cat_name = $cat.attr("data-cat_name") || $cat.data("cat_name");
             selectedItems = [];
             console.log('CatID::'+cat_id)
             console.log('CatIMG::'+cat_img)
             console.log('CatName::'+cat_name)
-
-            console.log('section_id::'+section_id)
             console.log('section_type::'+section_type)
 
-            var sectionSelect = $('#input-section');
-            var subCategoryTable = $('#subCategoryTable tbody');
-            //var subCategorySelect = $('#input-subcategory');
-            
-            
             $.get(`/admin_dashboard/load_section_type_sub_categories/${section_type}/${cat_id}`, function(data) {
-                
-
-subCategoryTable.empty(); // Clear any existing rows
-
-$.each(data.sub_categories, function(index, subCategory) {
-    var newRow = $("<tr>");
-        newRow.append("<td> <div id='sub_catid' style='display:none;'>"+subCategory.subcatid+"</div>"+
-            "<div id='sub_cat_img' style='display:none;'>"+subCategory.sub_cat_img+"</div>"+
-            "<div id='cost' style='display:none;'>"+subCategory.cost+"</div>"+
-            "<div id='type' style='display:none;'>"+subCategory.type+"</div>"+
-            "<div id='cat_id' style='display:none;'>"+cat_id+"</div>"+
-            "<div id='cat_img' style='display:none;'>"+cat_img+"</div>"+
-            "<div id='cat_name' style='display:none;'>"+cat_name+"</div>"+
-            "<div id='section_type' style='display:none;'>"+section_type+"</div>"+
-            "<div class='d-flex px-2 py-1'> <div class='d-flex px-2 py-1'><img src="+subCategory.sub_cat_img+" class='avatar avatar-sm me-3' alt='user1'> </div> <div class='d-flex flex-column justify-content-center'> <h6 class='mb-0 text-sm' id='sub_cat_name'>"+subCategory.sub_cat_name+"</h6> <p class='text-xs text-secondary mb-0'>"+subCategory.cost +'/ '+subCategory.type+"</p> <p class='text-xs text-secondary mb-0'><input type='number' class='form-control w-50 mt-2' value='"+subCategory.cost+"' min='0'></p></div></div> </div> </td>")
-   
-    //newRow.append("<td>  <div class=\"d-flex px-2 py-1\"> <p class=\"mb-0 text-xxs text-center\"> " + subCategory.cost +'/ '+subCategory.type + " </p></div></td>");
-    /* newRow.append("<td><input type='number' value='0' min='0'></td>"); 
-    newRow.append("<td>  <p class=\"text-xxs font-weight-bold mb-0\">" + ${subCategory.type} + "</p></td>");
-    newRow.append("<td><button class='btn btn-danger btn-sm ms-1 increment'>+</button><input class='m-2' type='number' value='0' min='0'><button class='btn btn-success btn-sm ms-1 decrement'>-</button></td>");*/
-    //newRow.append("<td><input type='number' class='form-control w-50' value='"+subCategory.cost+"' min='0'></td>");
-    newRow.append("<td style=\"vertical-align: middle; \">  <div class=\"btn-group btn-group-sm mt-2\" style=\"width: 5px; display: flex; align-items: center;\" role=\"group\" aria-label=\"Basic mixed styles example\"> <button type=\"button\" class=\"btn btn-danger btn-sm decrement\" style=\"width: 10px;\" >-</button><button type=\"button\" class=\"btn btn-sm quantity\" style=\"width: 10px;\" >0</button><button type=\"button\" class=\"btn btn-success btn-sm increment\" style=\"width: 10px;\" >+</button> </td>")
-
-    subCategoryTable.append(newRow);
-});
-
-// Check if the subCategoryTable contains any rows
-if (subCategoryTable.find('tr').length > 0) {
-  // Show the searchLayout
-  showSearchLayout.show();
-} else {
-  // Hide the searchLayout
-  showSearchLayout.hide();
-}
-                /*subCategorySelect.empty();
-                subCategorySelect.append('<option disabled selected>Choose Sub Category</option>');
-        
-                $.each(data.sub_categories, function(index, subCategory) {
-                    subCategorySelect.append($('<option>', {
-                        value: subCategory.subcatid,
-                        text: subCategory.sub_cat_name
-                    }));
-                });*/
-
+                renderPieceItems(data.sub_categories, cat_id, cat_img, cat_name, section_type);
             });
-      
-        
         }
     
     </script>

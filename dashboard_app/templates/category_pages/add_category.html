@@ -54,6 +54,17 @@ Add New Category Details
               <input type="text" id="input-categoryname" class="form-control form-control-alternative" placeholder="Enter Category name" name="categoryname" autocomplete="off" value="{{ data.categoryname|default:'' }}"  required>
             </div>
           </div>
+          <div class="col-lg-4">
+            <div class="form-group">
+              <label class="form-control-label" for="input-billing_type">Billing Type</label>
+              <select class="form-control form-control-alternative" id="input-billing_type" name="billing_type" required>
+                <option value="Kg" {% if data.billing_type == 'Kg' or not data.billing_type %}selected{% endif %}>By Kg</option>
+                <option value="Piece" {% if data.billing_type == 'Piece' %}selected{% endif %}>By Piece (sub items + prices)</option>
+                <option value="Both" {% if data.billing_type == 'Both' %}selected{% endif %}>Both Kg and Piece</option>
+              </select>
+              <small class="text-muted">Use Both for Wash and Fold so counter staff can bill by kg or by piece. Piece prices are set on sub-category items.</small>
+            </div>
+          </div>
         </div>
        <div class="row">
         <div class="col-lg-6">
@@ -154,6 +165,30 @@ Add New Category Details
             reader.readAsDataURL(file);
         }
     });
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const billingType = document.getElementById('input-billing_type');
+    const regularType = document.getElementById('input-regular_prize_type');
+    const expressType = document.getElementById('input-express_prize_type');
+    const offerType = document.getElementById('input-offer_prize_type');
+    function syncPriceTypes() {
+        if (!billingType) return;
+        if (billingType.value === 'Piece') {
+            if (regularType) regularType.value = 'Piece';
+            if (expressType) expressType.value = 'Piece';
+            if (offerType) offerType.value = 'Piece';
+        } else if (billingType.value === 'Kg') {
+            if (regularType) regularType.value = 'Kg';
+            if (expressType) expressType.value = 'Kg';
+            if (offerType) offerType.value = 'Kg';
+        }
+    }
+    if (billingType) {
+        billingType.addEventListener('change', syncPriceTypes);
+        syncPriceTypes();
+    }
+});
 </script>
 <script>
     //Calculate Age when dob is selected

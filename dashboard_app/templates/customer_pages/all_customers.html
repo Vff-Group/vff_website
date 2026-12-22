@@ -49,6 +49,7 @@
                     <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">Name</th>
                     <th class="text-uppercase text-secondary text-xxs font-weight-bolder opacity-7 ps-2">Address</th>
                     <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">Joined</th>
+                    <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">Branch</th>
                     
                     <th class="text-center text-uppercase text-secondary text-xxs font-weight-bolder opacity-7">Status</th>
                     <th class="text-secondary opacity-7"></th>
@@ -85,6 +86,13 @@
                         <p class="text-xs font-weight-bold mb-0 text-center">{{row.creation_date_time}}</p>
                         {% comment %} <p class="text-xs text-secondary mb-0 text-center">{{row.creation_time}}</p> {% endcomment %}
                       </td>
+                    <td class="align-middle text-center">
+                      {% if row.is_shared %}
+                        <span class="badge badge-sm bg-info">Shared (6 months)</span>
+                      {% else %}
+                        <span class="badge badge-sm bg-success">This branch</span>
+                      {% endif %}
+                    </td>
                     
                     <!-- <td class="align-middle text-center">
                       <span class="text-secondary text-xs font-weight-bold">
