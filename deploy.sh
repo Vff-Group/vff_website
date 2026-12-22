@@ -31,5 +31,14 @@ sudo systemctl restart gunicorn || fail "gunicorn restart failed"
 printf '==> gunicorn status\n'
 sudo systemctl status gunicorn --no-pager -l
 
+printf '==> Checking nginx config\n'
+sudo nginx -t || fail "nginx config test failed"
+
+printf '==> Reloading nginx\n'
+sudo systemctl reload nginx || fail "nginx reload failed"
+
+printf '==> nginx status\n'
+sudo systemctl status nginx --no-pager -l
+
 printf 'Deploy complete.\n'
 printf 'Site: https://vffgroup.in/admin_dashboard/\n'
