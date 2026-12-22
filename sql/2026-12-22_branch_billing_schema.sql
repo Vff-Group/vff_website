@@ -140,9 +140,9 @@ INSERT INTO vff.laundry_category_branch_pricetbl
     (catid, branch_id, regular_price, regular_price_type,
      express_price, express_price_type, offer_price, offer_price_type)
 SELECT c.catid, CAST(b.branchid AS TEXT),
-       c.regular_price, c.regular_price_type,
-       c.express_price, c.express_price_type,
-       c.offer_price, c.offer_price_type
+       CAST(c.regular_price AS TEXT), CAST(c.regular_price_type AS TEXT),
+       CAST(c.express_price AS TEXT), CAST(c.express_price_type AS TEXT),
+       CAST(c.offer_price AS TEXT), CAST(c.offer_price_type AS TEXT)
 FROM vff.laundry_categorytbl c
 CROSS JOIN vff.branchtbl b
 WHERE NOT EXISTS (
@@ -155,7 +155,7 @@ WHERE NOT EXISTS (
 -- Copy current subcategory prices onto every branch.
 INSERT INTO vff.laundry_sub_category_branch_pricetbl
     (subcatid, branch_id, cost, type)
-SELECT s.subcatid, CAST(b.branchid AS TEXT), s.cost, s.type
+SELECT s.subcatid, CAST(b.branchid AS TEXT), CAST(s.cost AS TEXT), CAST(s.type AS TEXT)
 FROM vff.laundry_sub_categorytbl s
 CROSS JOIN vff.branchtbl b
 WHERE NOT EXISTS (

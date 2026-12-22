@@ -259,9 +259,9 @@ def _seed_branch_prices(cursor):
             (catid, branch_id, regular_price, regular_price_type,
              express_price, express_price_type, offer_price, offer_price_type)
         SELECT c.catid, CAST(b.branchid AS TEXT),
-               c.regular_price, c.regular_price_type,
-               c.express_price, c.express_price_type,
-               c.offer_price, c.offer_price_type
+               CAST(c.regular_price AS TEXT), CAST(c.regular_price_type AS TEXT),
+               CAST(c.express_price AS TEXT), CAST(c.express_price_type AS TEXT),
+               CAST(c.offer_price AS TEXT), CAST(c.offer_price_type AS TEXT)
         FROM vff.laundry_categorytbl c
         CROSS JOIN vff.branchtbl b
         WHERE NOT EXISTS (
@@ -275,7 +275,7 @@ def _seed_branch_prices(cursor):
         """
         INSERT INTO vff.laundry_sub_category_branch_pricetbl
             (subcatid, branch_id, cost, type)
-        SELECT s.subcatid, CAST(b.branchid AS TEXT), s.cost, s.type
+        SELECT s.subcatid, CAST(b.branchid AS TEXT), CAST(s.cost AS TEXT), CAST(s.type AS TEXT)
         FROM vff.laundry_sub_categorytbl s
         CROSS JOIN vff.branchtbl b
         WHERE NOT EXISTS (
@@ -396,12 +396,12 @@ def category_list_sql(branch_id, include_min_hours=True):
             " ON p.catid = c.catid AND CAST(p.branch_id AS TEXT) = '%s'" % bid
         )
         price_cols = """
-           COALESCE(p.regular_price, c.regular_price) as regular_price,
-           COALESCE(p.regular_price_type, c.regular_price_type) as regular_price_type,
-           COALESCE(p.express_price, c.express_price) as express_price,
-           COALESCE(p.express_price_type, c.express_price_type) as express_price_type,
-           COALESCE(p.offer_price, c.offer_price) as offer_price,
-           COALESCE(p.offer_price_type, c.offer_price_type) as offer_price_type
+           COALESCE(CAST(p.regular_price AS TEXT), CAST(c.regular_price AS TEXT)) as regular_price,
+           COALESCE(CAST(p.regular_price_type AS TEXT), CAST(c.regular_price_type AS TEXT)) as regular_price_type,
+           COALESCE(CAST(p.express_price AS TEXT), CAST(c.express_price AS TEXT)) as express_price,
+           COALESCE(CAST(p.express_price_type AS TEXT), CAST(c.express_price_type AS TEXT)) as express_price_type,
+           COALESCE(CAST(p.offer_price AS TEXT), CAST(c.offer_price AS TEXT)) as offer_price,
+           COALESCE(CAST(p.offer_price_type AS TEXT), CAST(c.offer_price_type AS TEXT)) as offer_price_type
         """
     return (
         "SELECT c.catid, c.category_name, c.cat_img, "
@@ -421,8 +421,8 @@ def subcategory_list_sql(branch_id, where_clause, extra_columns=""):
             " LEFT JOIN vff.laundry_sub_category_branch_pricetbl p"
             " ON p.subcatid = s.subcatid AND CAST(p.branch_id AS TEXT) = '%s'" % bid
         )
-        cost_expr = "COALESCE(p.cost, s.cost)"
-        type_expr = "COALESCE(p.type, s.type)"
+        cost_expr = "COALESCE(CAST(p.cost AS TEXT), CAST(s.cost AS TEXT))"
+        type_expr = "COALESCE(CAST(p.type AS TEXT), CAST(s.type AS TEXT))"
     extra = f", {extra_columns}" if extra_columns else ""
     return (
         f"SELECT s.sub_cat_name, s.sub_cat_img, {cost_expr} as cost, {type_expr} as type, "
@@ -492,8 +492,8 @@ def admin_subcategory_query(branch_id, catid, section_type=None):
             " LEFT JOIN vff.laundry_sub_category_branch_pricetbl p"
             " ON p.subcatid = s.subcatid AND CAST(p.branch_id AS TEXT) = '%s'" % bid
         )
-        cost_expr = "COALESCE(p.cost, s.cost)"
-        type_expr = "COALESCE(p.type, s.type)"
+        cost_expr = "COALESCE(CAST(p.cost AS TEXT), CAST(s.cost AS TEXT))"
+        type_expr = "COALESCE(CAST(p.type AS TEXT), CAST(s.type AS TEXT))"
     section = ""
     if section_type and section_type != "All":
         section = " AND s.section_type='%s'" % sql_escape(section_type)
@@ -516,9 +516,9 @@ def seed_prices_for_branch(branch_id):
                 (catid, branch_id, regular_price, regular_price_type,
                  express_price, express_price_type, offer_price, offer_price_type)
             SELECT c.catid, %s,
-                   c.regular_price, c.regular_price_type,
-                   c.express_price, c.express_price_type,
-                   c.offer_price, c.offer_price_type
+                   CAST(c.regular_price AS TEXT), CAST(c.regular_price_type AS TEXT),
+                   CAST(c.express_price AS TEXT), CAST(c.express_price_type AS TEXT),
+                   CAST(c.offer_price AS TEXT), CAST(c.offer_price_type AS TEXT)
             FROM vff.laundry_categorytbl c
             WHERE NOT EXISTS (
                 SELECT 1 FROM vff.laundry_category_branch_pricetbl p
@@ -531,7 +531,7 @@ def seed_prices_for_branch(branch_id):
             """
             INSERT INTO vff.laundry_sub_category_branch_pricetbl
                 (subcatid, branch_id, cost, type)
-            SELECT s.subcatid, %s, s.cost, s.type
+            SELECT s.subcatid, %s, CAST(s.cost AS TEXT), CAST(s.type AS TEXT)
             FROM vff.laundry_sub_categorytbl s
             WHERE NOT EXISTS (
                 SELECT 1 FROM vff.laundry_sub_category_branch_pricetbl p
