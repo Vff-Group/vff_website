@@ -1,6 +1,10 @@
 (function($) {
     "use strict"
 
+    if (typeof quixSettings !== "function") {
+        return;
+    }
+
     new quixSettings({
         typography: "roboto",
         version: "light",
